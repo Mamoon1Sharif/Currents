@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>HR Attendance</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+    }
+    .slider {
+      position: relative;
+      width: 300px;
+      height: 50px;
+      background: #eee;
+      border-radius: 25px;
+      overflow: hidden;
+      margin-bottom: 20px;
+      user-select: none;
+    }
+    #sliderLabel {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      line-height: 50px;
+      text-align: center;
+      color: #555;
+      pointer-events: none;
+      font-weight: bold;
+    }
+    #sliderHandle {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 50px;
+      height: 50px;
+      background: #4caf50;
+      border-radius: 25px;
+      cursor: pointer;
+      transition: left 0.2s;
+    }
+    .checked #sliderHandle {
+      background: #f44336;
+    }
+    #calendar table {
+      border-collapse: collapse;
+      width: 100%;
+      max-width: 600px;
+    }
+    #calendar th, #calendar td {
+      border: 1px solid #999;
+      width: 14.28%;
+      vertical-align: top;
+      height: 80px;
+      padding: 2px;
+      font-size: 12px;
+    }
+    #calendar th {
+      background: #f0f0f0;
+    }
+    .log-entry {
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Attendance</h1>
+  <div id="slider" class="slider">
+    <div id="sliderLabel">Slide to Check In</div>
+    <div id="sliderHandle"></div>
+  </div>
+  <p id="status">Not checked in</p>
+  <div id="calendar"></div>
+
+  <script>
+    const slider = document.getElementById('slider');
+    const handle = document.getElementById('sliderHandle');
+    const label = document.getElementById('sliderLabel');
+    const status = document.getElementById('status');
+
+    let isDragging = false;
+    let startX = 0;
+    let checkedIn = false;
+
+    const logs = JSON.parse(localStorage.getItem('attendanceLogs') || '{}');
+
+    function renderCalendar() {
+      const calDiv = document.getElementById('calendar');
+      const today = new Date();
+      const year = today.getFullYear();
+      const month = today.getMonth();
+      const firstDay = new Date(year, month, 1);
+      const startDay = firstDay.getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      let table = '<table><thead><tr>';
+      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      days.forEach(d => (table += `<th>${d}</th>`));
+      table += '</tr></thead><tbody><tr>';
+      for (let i = 0; i < startDay; i++) table += '<td></td>';
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${year}-${month + 1}-${d}`;
+        const log = logs[dateStr] || {};
+        let content = `<strong>${d}</strong>`;
+        if (log.checkIn) {
+          content += `<div class="log-entry">In: ${log.checkIn}</div>`;
+        }
+        if (log.checkOut) {
+          content += `<div class="log-entry">Out: ${log.checkOut}</div>`;
+        }
+        table += `<td>${content}</td>`;
+        if ((d + startDay) % 7 === 0 && d !== daysInMonth) table += '</tr><tr>';
+      }
+      const remaining = (startDay + daysInMonth) % 7;
+      if (remaining !== 0) {
+        for (let i = 0; i < 7 - remaining; i++) table += '<td></td>';
+      }
+      table += '</tr></tbody></table>';
+      calDiv.innerHTML = table;
+    }
+
+    function saveLogs() {
+      localStorage.setItem('attendanceLogs', JSON.stringify(logs));
+    }
+
+    function log(type) {
+      const now = new Date();
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const dateStr = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+          const timeStr = now.toLocaleTimeString();
+          const loc = `${pos.coords.latitude.toFixed(3)},${pos.coords.longitude.toFixed(3)}`;
+          logs[dateStr] = logs[dateStr] || {};
+          if (type === 'checkIn') {
+            logs[dateStr].checkIn = `${timeStr} (${loc})`;
+            status.textContent = `Checked in at ${timeStr}`;
+          } else {
+            logs[dateStr].checkOut = `${timeStr} (${loc})`;
+            status.textContent = `Checked out at ${timeStr}`;
+          }
+          saveLogs();
+          renderCalendar();
+          label.textContent = checkedIn ? 'Slide to Check Out' : 'Slide to Check In';
+        },
+        err => {
+          console.error(err);
+          status.textContent = 'Unable to get location';
+        }
+      );
+    }
+
+    function startDrag(e) {
+      isDragging = true;
+      startX = e.touches ? e.touches[0].clientX : e.clientX;
+    }
+
+    function onDrag(e) {
+      if (!isDragging) return;
+      const currentX = e.touches ? e.touches[0].clientX : e.clientX;
+      let diff = currentX - startX;
+      const max = slider.offsetWidth - handle.offsetWidth;
+      diff = Math.max(0, Math.min(max, diff));
+      handle.style.left = diff + 'px';
+    }
+
+    function endDrag() {
+      if (!isDragging) return;
+      isDragging = false;
+      const max = slider.offsetWidth - handle.offsetWidth;
+      if (parseInt(handle.style.left, 10) > max * 0.8) {
+        log(checkedIn ? 'checkOut' : 'checkIn');
+        checkedIn = !checkedIn;
+        slider.classList.toggle('checked', checkedIn);
+      }
+      handle.style.left = '0px';
+    }
+
+    handle.addEventListener('mousedown', startDrag);
+    handle.addEventListener('touchstart', startDrag);
+    document.addEventListener('mousemove', onDrag);
+    document.addEventListener('touchmove', onDrag);
+    document.addEventListener('mouseup', endDrag);
+    document.addEventListener('touchend', endDrag);
+
+    renderCalendar();
+  </script>
+</body>
+</html>
